@@ -892,8 +892,10 @@ export async function handleTeacherRoutes(
 
     const { results } = await env.DB.prepare(
       `SELECT a.id, a.exam_id, a.classroom_id, a.student_no, a.student_code, a.student_name,
-              a.status, a.score, a.total_questions, a.violation_count, a.started_at, a.submitted_at,
-              e.exam_code, e.title AS exam_title,
+              a.status, a.score, a.total_questions,
+              ROUND(CASE WHEN a.total_questions > 0 THEN (CAST(a.score AS REAL) / a.total_questions) * 100.0 ELSE 0 END, 1) AS percentage,
+              a.violation_count, a.started_at, a.submitted_at, a.device_info,
+              e.exam_code, e.title AS exam_title, e.subject_id,
               c.name AS classroom_name,
               s.name AS subject_name
        FROM attempts a
@@ -914,8 +916,10 @@ export async function handleTeacherRoutes(
     const attemptId = Number(attemptDetailMatch[1]);
     const attempt = await env.DB.prepare(
       `SELECT a.id, a.exam_id, a.classroom_id, a.student_no, a.student_code, a.student_name,
-              a.status, a.score, a.total_questions, a.violation_count, a.started_at, a.submitted_at,
-              e.exam_code, e.title AS exam_title,
+              a.status, a.score, a.total_questions,
+              ROUND(CASE WHEN a.total_questions > 0 THEN (CAST(a.score AS REAL) / a.total_questions) * 100.0 ELSE 0 END, 1) AS percentage,
+              a.violation_count, a.started_at, a.submitted_at, a.device_info,
+              e.exam_code, e.title AS exam_title, e.subject_id,
               c.name AS classroom_name,
               s.name AS subject_name
        FROM attempts a
