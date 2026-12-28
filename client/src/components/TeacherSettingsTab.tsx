@@ -224,7 +224,12 @@ export function TeacherSettingsTab({ subjects, classrooms, onRefresh }: TeacherS
             <h2 style={{ fontSize: '1.15rem', margin: 0 }}>ตั้งค่าผู้ให้บริการ AI เจนข้อสอบ</h2>
           </div>
           <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: 0 }}>
-            สถานะคีย์: {aiSettings?.has_api_key ? 'ตั้งค่า API Key แล้ว' : 'ยังไม่ได้ใส่ API Key (ใช้งานโหมด Demo Template)'}
+            สถานะคีย์:{' '}
+            {aiSettings === null
+              ? 'กำลังตรวจสอบสถานะ API Key...'
+              : aiSettings.has_api_key
+                ? `ตั้งค่า API Key แล้ว (${aiSettings.provider.toUpperCase()} — ${aiSettings.model})`
+                : 'ยังไม่ได้ใส่ API Key (ใช้งานโหมด Demo Template)'}
           </p>
 
           <form onSubmit={handleSaveAI}>

@@ -145,30 +145,46 @@ export function normalizeAIQuestions(rawText: string, expectedDifficulty: Diffic
 
 export async function callGemini(apiKey: string, model: string, prompt: string): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
+  const payload = JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.6,
+      responseMimeType: 'application/json',
     },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.6,
-        responseMimeType: 'application/json',
-      },
-    }),
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 200)}`);
+
+  let lastStatus = 0;
+  let lastErrText = '';
+  const maxAttempts = 3;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: payload,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error('Gemini API returned empty response');
+      return text;
+    }
+
+    lastStatus = res.status;
+    lastErrText = await res.text();
+    const isTransient = res.status === 429 || res.status === 500 || res.status === 502 || res.status === 503;
+    if (!isTransient || attempt === maxAttempts) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 900));
   }
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error('Gemini API returned empty response');
-  return text;
+
+  throw new Error(`Gemini API error (${lastStatus}): ${lastErrText.slice(0, 200)}`);
 }
 
 export async function callOpenAI(

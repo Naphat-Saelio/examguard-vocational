@@ -632,17 +632,19 @@ export function TeacherExamBuilderTab({ subjects, classrooms, exams, onRefresh }
 
         {/* Quick AI Status & API Key Setup Bar */}
         <div
-          className={`alert ${aiStatus?.has_api_key && aiStatus.provider !== 'demo' ? 'alert-info' : 'alert-warning'}`}
+          className={`alert ${aiStatus === null || (aiStatus.has_api_key && aiStatus.provider !== 'demo') ? 'alert-info' : 'alert-warning'}`}
           style={{ marginBottom: '1rem', flexDirection: 'column', gap: '0.65rem' }}
         >
           <div className="row-wrap" style={{ justifyContent: 'space-between', width: '100%' }}>
             <div>
               <strong>
-                {aiStatus?.has_api_key && aiStatus.provider !== 'demo'
-                  ? `AI พร้อมใช้งาน: ${aiStatus.provider.toUpperCase()} (${aiStatus.model})`
-                  : 'โหมดคลังข้อสอบออฟไลน์ (ดึงโจทย์ตรงตามคำสำคัญในคำอธิบายรายวิชา เช่น SQL/Data Quality/Security)'}
+                {aiStatus === null
+                  ? 'กำลังตรวจสอบสถานะ AI...'
+                  : aiStatus.has_api_key && aiStatus.provider !== 'demo'
+                    ? `AI พร้อมใช้งาน: ${aiStatus.provider.toUpperCase()} (${aiStatus.model})`
+                    : 'โหมดคลังข้อสอบออฟไลน์ (ดึงโจทย์ตรงตามคำสำคัญในคำอธิบายรายวิชา เช่น SQL/Data Quality/Security)'}
               </strong>
-              {(!aiStatus?.has_api_key || aiStatus.provider === 'demo') && (
+              {aiStatus !== null && (!aiStatus.has_api_key || aiStatus.provider === 'demo') && (
                 <div style={{ fontSize: '0.84rem' }}>
                   หากต้องการให้ AI แต่งโจทย์ใหม่ไม่ซ้ำแบบเฉพาะเจาะจงทุกวิชา สามารถใส่ Gemini หรือ OpenAI API Key ได้เลย
                 </div>

@@ -165,7 +165,7 @@ export async function handleStudentRoutes(
       classrooms,
     };
 
-    return json(payload);
+    return json({ exam: payload });
   }
 
   // POST /api/student/start
