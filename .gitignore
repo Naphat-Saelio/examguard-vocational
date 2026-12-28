@@ -1,0 +1,15 @@
+node_modules/
+dist-client/
+dist-server/
+data/
+.env
+.env.*
+!.env.example
+.dev.vars*
+.cloudflare/
+.wrangler/
+secrets*.json
+*.cpuprofile
+*.db
+*.db-shm
+*.db-wal
