@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../server/app.js';
+import { generateQuestionsOrchestrated } from '../shared/aiPrompt.js';
+import type { QuestionDifficulty } from '../shared/types.js';
 
 function createMinimalPdfBuffer(text: string): Buffer {
   const escaped = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
@@ -244,5 +246,121 @@ describe('ExamGuard API end-to-end integration', () => {
     } finally {
       db.close();
     }
+  });
+
+  it('guarantees exact 40/40 count and difficulty quotas via batching, dedup, top-up, and vocational bank fallback', async () => {
+    const parseRequestedCounts = (prompt: string): Record<QuestionDifficulty, number> => {
+      const getCount = (key: QuestionDifficulty) => {
+        const match = prompt.match(new RegExp(`\\(${key}:[^\\)]*\\)\\s*จำนวน\\s*(\\d+)\\s*ข้อ`));
+        return match ? Number(match[1]) : 0;
+      };
+      return {
+        easy: getCount('easy'),
+        medium: getCount('medium'),
+        hard: getCount('hard'),
+        applied: getCount('applied'),
+      };
+    };
+
+    // Case 1: Initial parallel batches under-return and emit a duplicate; top-up fills exact 40/40
+    let seq = 0;
+    let callCount = 0;
+    const result1 = await generateQuestionsOrchestrated(
+      { provider: 'gemini', apiKey: 'test-key', model: 'gemini-3.5-flash-lite', baseUrl: '' },
+      {
+        subjectName: 'การจัดการข้อมูลขนาดใหญ่เบื้องต้น',
+        title: 'Big Data & SQL',
+        objectives: 'SQL และ Data Quality',
+        count: 40,
+        difficulty: 'mixed',
+        difficultyBreakdown: { easy: 12, medium: 15, hard: 10, applied: 3 },
+      },
+      async (prompt) => {
+        callCount++;
+        const reqCounts = parseRequestedCounts(prompt);
+        const items: Array<Record<string, string>> = [];
+        const isTopUp = prompt.includes('ห้ามสร้างโจทย์ซ้ำ');
+
+        for (const diff of ['easy', 'medium', 'hard', 'applied'] as const) {
+          // Simulate initial batch #1 dropping 1 medium and batch #2 dropping 1 applied
+          const drop = !isTopUp && ((callCount === 1 && diff === 'medium') || (callCount === 2 && diff === 'applied')) ? 1 : 0;
+          const emitCount = Math.max(0, reqCounts[diff] - drop);
+          for (let i = 0; i < emitCount; i++) {
+            seq++;
+            items.push({
+              question_text: `คำถาม SQL ข้อที่ ${seq} (${diff})`,
+              choice_a: 'คำตอบ ก ที่ความยาวเหมาะสม',
+              choice_b: 'คำตอบ ข ที่ความยาวเหมาะสม',
+              choice_c: 'คำตอบ ค ที่ความยาวเหมาะสม',
+              choice_d: 'คำตอบ ง ที่ความยาวเหมาะสม',
+              correct_choice: 'A',
+              explanation: 'คำอธิบาย',
+              difficulty: diff,
+            });
+          }
+        }
+        // Inject a duplicate stem in first call to verify deduplication
+        if (callCount === 1 && items.length > 0) {
+          items.push({ ...items[0] });
+        }
+        return JSON.stringify({ questions: items });
+      }
+    );
+
+    expect(callCount).toBeGreaterThan(4);
+    expect(result1.mode).toBe('gemini');
+    expect(result1.warning).toBeUndefined();
+    expect(result1.questions).toHaveLength(40);
+    expect(new Set(result1.questions.map((q) => q.question_text)).size).toBe(40);
+    expect(result1.questions.map((q) => q.order_index)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+    expect(result1.questions.filter((q) => q.difficulty === 'easy')).toHaveLength(12);
+    expect(result1.questions.filter((q) => q.difficulty === 'medium')).toHaveLength(15);
+    expect(result1.questions.filter((q) => q.difficulty === 'hard')).toHaveLength(10);
+    expect(result1.questions.filter((q) => q.difficulty === 'applied')).toHaveLength(3);
+
+    // Case 2: Mock AI permanently caps at 38 even across top-ups -> bank fallback fills remaining 2 cleanly
+    let seq2 = 0;
+    const result2 = await generateQuestionsOrchestrated(
+      { provider: 'gemini', apiKey: 'test-key', model: 'gemini-3.5-flash-lite', baseUrl: '' },
+      {
+        subjectName: 'การจัดการข้อมูลขนาดใหญ่เบื้องต้น',
+        title: 'Big Data & SQL',
+        objectives: 'SQL และ Data Quality',
+        count: 40,
+        difficulty: 'mixed',
+        difficultyBreakdown: { easy: 12, medium: 15, hard: 10, applied: 3 },
+      },
+      async (prompt) => {
+        if (prompt.includes('ห้ามสร้างโจทย์ซ้ำ')) {
+          return JSON.stringify({ questions: [{ question_text: 'คำถามฐานข้อมูลที่ไม่ซ้ำลำดับ 1', choice_a: 'a', choice_b: 'b', choice_c: 'c', choice_d: 'd', correct_choice: 'A', difficulty: 'easy' }] });
+        }
+        const reqCounts = parseRequestedCounts(prompt);
+        const items: Array<Record<string, string>> = [];
+        let skipped = false;
+        for (const diff of ['easy', 'medium', 'hard', 'applied'] as const) {
+          for (let i = 0; i < reqCounts[diff]; i++) {
+            if (!skipped && seq2 >= 36 && diff === 'applied') {
+              skipped = true;
+              continue;
+            }
+            seq2++;
+            items.push({
+              question_text: `คำถามฐานข้อมูลที่ไม่ซ้ำลำดับ ${seq2}`,
+              choice_a: 'ตัวเลือก ก มาตรฐานอาชีวะ',
+              choice_b: 'ตัวเลือก ข มาตรฐานอาชีวะ',
+              choice_c: 'ตัวเลือก ค มาตรฐานอาชีวะ',
+              choice_d: 'ตัวเลือก ง มาตรฐานอาชีวะ',
+              correct_choice: 'B',
+              explanation: 'คำอธิบาย',
+              difficulty: diff,
+            });
+          }
+        }
+        return JSON.stringify({ questions: items });
+      }
+    );
+
+    expect(result2.questions).toHaveLength(40);
+    expect(result2.warning).toContain('คลังข้อสอบอาชีวะ');
   });
 });

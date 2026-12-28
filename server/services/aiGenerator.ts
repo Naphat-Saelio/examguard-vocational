@@ -1,11 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  buildDifficultyList,
-  buildPrompt,
-  callGemini,
-  callOpenAI,
   generateDemoQuestions,
-  normalizeAIQuestions,
+  generateQuestionsOrchestrated,
   type GenerateExamInput,
   type GenerateExamResult,
 } from '../../shared/aiPrompt.js';
@@ -88,36 +84,6 @@ export async function generateQuestionsWithAI(
   db: DatabaseSync,
   input: GenerateExamInput
 ): Promise<GenerateExamResult> {
-  const targetDiffs = buildDifficultyList(input);
-  const safeCount = targetDiffs.length;
-  const normalizedInput: GenerateExamInput = {
-    ...input,
-    count: safeCount,
-  };
-
   const cfg = getAIConfig(db);
-  if (cfg.provider === 'demo' || !cfg.apiKey) {
-    return {
-      mode: 'demo',
-      warning:
-        'กำลังใช้โหมดคลังข้อสอบออฟไลน์ (ดึงโจทย์ตามคำสำคัญจากคำอธิบายรายวิชา) — หากต้องการให้ AI เจนโจทย์สดไม่ซ้ำไม่จำกัด กรุณาใส่ Gemini หรือ OpenAI API Key ด้านบน',
-      questions: generateDemoQuestions(normalizedInput),
-    };
-  }
-
-  const prompt = buildPrompt(normalizedInput, targetDiffs);
-  try {
-    const raw =
-      cfg.provider === 'openai'
-        ? await callOpenAI(cfg.apiKey, cfg.baseUrl, cfg.model, prompt)
-        : await callGemini(cfg.apiKey, cfg.model, prompt);
-    const questions = normalizeAIQuestions(raw, normalizedInput.difficulty).slice(0, safeCount);
-    return {
-      mode: cfg.provider,
-      questions,
-    };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : 'AI generation failed';
-    throw new Error(`เรียกใช้ AI (${cfg.provider}) ไม่สำเร็จ: ${msg}`);
-  }
+  return generateQuestionsOrchestrated(cfg, input);
 }

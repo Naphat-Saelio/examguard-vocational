@@ -314,9 +314,15 @@ export function TeacherExamBuilderTab({ subjects, classrooms, exams, onRefresh }
         }
       );
       setQuestions(res.questions);
+      const actual = {
+        easy: res.questions.filter((q) => q.difficulty === 'easy').length,
+        medium: res.questions.filter((q) => q.difficulty === 'medium').length,
+        hard: res.questions.filter((q) => q.difficulty === 'hard').length,
+        applied: res.questions.filter((q) => q.difficulty === 'applied').length,
+      };
       setAiNotice(
         res.warning ??
-          `สร้างข้อสอบ ${res.questions.length} ข้อสำเร็จ (ง่าย ${breakdown.easy}, ปานกลาง ${breakdown.medium}, ยาก ${breakdown.hard}, ประยุกต์ ${breakdown.applied}) [${
+          `สร้างข้อสอบ ${res.questions.length} ข้อสำเร็จ (ง่าย ${actual.easy}, ปานกลาง ${actual.medium}, ยาก ${actual.hard}, ประยุกต์ ${actual.applied}) [${
             res.mode === 'demo' ? 'Demo Template' : `AI: ${res.mode}`
           }]`
       );
